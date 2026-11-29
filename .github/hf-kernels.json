@@ -1,5 +1,6 @@
 {
   "schema": "szl.hf-kernels/v1",
+  "variant_entrypoint": "root-and-nested",
   "$comment": "Consumed by .github/workflows/hf-kernel-publish.yml via scripts/szl_kernel_publish.py. This repository is the only writer of the two Hub kernel repos below. szl-governed-norm is published from its canonical source, the szl_lambda_gate.governed_norm subpackage, as a standalone package. Each model twin becomes a pointer card (no build/, no torch-ext/) only after get_kernel verification passes.",
   "kernels": [
     {

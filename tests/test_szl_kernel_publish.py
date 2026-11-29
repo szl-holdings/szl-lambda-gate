@@ -53,7 +53,7 @@ def config(**overrides) -> dict:
                        "card": "hf/kernel-card.md", "prune_paths": ["build/", "torch-ext/"]},
     }
     entry.update(overrides)
-    return {"schema": kp.CONFIG_SCHEMA, "kernels": [entry]}
+    return {"schema": kp.CONFIG_SCHEMA, "variant_entrypoint": "root-and-nested", "kernels": [entry]}
 
 
 class Fixture(unittest.TestCase):
@@ -116,13 +116,54 @@ class Fixture(unittest.TestCase):
 
 
 class BuildTests(Fixture):
+    def test_historical_layout_and_exact_loader_paths(self):
+        legacy = config()
+        del legacy["variant_entrypoint"]
+        self.write({kp.CONFIG_PATH: json.dumps(legacy).encode()})
+        old = self.commit_all("historical nested-only configuration")
+        payload = kp.build_payload(self.cfg(), self.src, old)
+        for variant in kp.VARIANTS:
+            self.assertNotIn(f"build/{variant}/__init__.py", payload)
+            metadata = json.loads(payload[f"build/{variant}/metadata.json"])
+            self.assertNotIn("__init__.py", metadata["digest"]["files"])
+            root = self.src / "build" / variant
+            for entry in (root / "__init__.py", root / "szl_demo" / "__init__.py"):
+                self.assertEqual(kp.loaded_variant_root(entry, "szl_demo"), root)
+            for entry in (root / "other" / "__init__.py", root / "other.py",
+                          self.src / variant / "__init__.py", root.parent / "bad" / "__init__.py"):
+                with self.assertRaises(kp.PublishError):
+                    kp.loaded_variant_root(entry, "szl_demo")
+
     def test_layout_metadata_and_normalisation(self):
         payload = kp.build_payload(self.cfg(), self.src, self.commit)
         for variant in kp.VARIANTS:
             self.assertEqual(payload[f"build/{variant}/szl_demo/__init__.py"],
                              b"from ._ops import add\n__all__ = ['add']\n")
             self.assertIn(f"build/{variant}/szl_demo/data/table.json", payload)
-            self.assertNotIn(f"build/{variant}/__init__.py", payload)  # no shim: the module IS the package
+            # Import the generated variant under its actual metadata identifier. The
+            # old layout remains importable as its package within this variant.
+            prefix = f"build/{variant}/"
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for name, data in payload.items():
+                    if name.startswith(prefix):
+                        target = root / name[len(prefix):]
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(data)
+                variant_id = json.loads((root / "metadata.json").read_bytes())["id"]
+                spec = importlib.util.spec_from_file_location(variant_id, root / "__init__.py")
+                module = importlib.util.module_from_spec(spec)
+                sys.modules[variant_id] = module
+                try:
+                    spec.loader.exec_module(module)
+                    legacy = sys.modules[variant_id + ".szl_demo"]
+                    self.assertEqual(module.__all__, legacy.__all__)
+                    self.assertIs(module.add, legacy.add)
+                    self.assertEqual(module.add(2, 3), 5)
+                finally:
+                    for name in list(sys.modules):
+                        if name == variant_id or name.startswith(variant_id + "."):
+                            sys.modules.pop(name)
             meta = json.loads(payload[f"build/{variant}/metadata.json"])
             self.assertEqual(meta["name"], "szl-demo")
             self.assertEqual(meta["version"], 1)
