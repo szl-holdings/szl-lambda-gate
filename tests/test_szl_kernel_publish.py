@@ -122,7 +122,30 @@ class BuildTests(Fixture):
             self.assertEqual(payload[f"build/{variant}/szl_demo/__init__.py"],
                              b"from ._ops import add\n__all__ = ['add']\n")
             self.assertIn(f"build/{variant}/szl_demo/data/table.json", payload)
-            self.assertNotIn(f"build/{variant}/__init__.py", payload)  # no shim: the module IS the package
+            # Import the generated variant under its actual metadata identifier. The
+            # old layout remains importable as its package within this variant.
+            prefix = f"build/{variant}/"
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for name, data in payload.items():
+                    if name.startswith(prefix):
+                        target = root / name[len(prefix):]
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(data)
+                variant_id = json.loads((root / "metadata.json").read_bytes())["id"]
+                spec = importlib.util.spec_from_file_location(variant_id, root / "__init__.py")
+                module = importlib.util.module_from_spec(spec)
+                sys.modules[variant_id] = module
+                try:
+                    spec.loader.exec_module(module)
+                    legacy = sys.modules[variant_id + ".szl_demo"]
+                    self.assertEqual(module.__all__, legacy.__all__)
+                    self.assertIs(module.add, legacy.add)
+                    self.assertEqual(module.add(2, 3), 5)
+                finally:
+                    for name in list(sys.modules):
+                        if name == variant_id or name.startswith(variant_id + "."):
+                            sys.modules.pop(name)
             meta = json.loads(payload[f"build/{variant}/metadata.json"])
             self.assertEqual(meta["name"], "szl-demo")
             self.assertEqual(meta["version"], 1)

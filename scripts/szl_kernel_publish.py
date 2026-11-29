@@ -452,7 +452,16 @@ def build_payload(cfg: KernelConfig, repo_root: Path, commit: str) -> dict[str, 
             content = normalize_text(f"{pkg.src}/{rel}", data)
             for variant in VARIANTS:
                 per_variant[variant][f"{pkg.name}/{rel}"] = content
+    # Both loader layouts share one implementation and the same exported objects.
+    root_entry = (
+        f"from . import {cfg.python_name} as _implementation\n"
+        "__all__ = getattr(_implementation, '__all__', None)\n"
+        "if __all__ is None:\n"
+        "    __all__ = [name for name in vars(_implementation) if not name.startswith('_')]\n"
+        "globals().update({name: getattr(_implementation, name) for name in __all__})\n"
+    ).encode("utf-8")
     for variant in VARIANTS:
+        per_variant[variant]["__init__.py"] = root_entry
         for rel, data in per_variant[variant].items():
             payload[f"build/{variant}/{rel}"] = data
         payload[f"build/{variant}/metadata.json"] = variant_metadata(cfg, variant, commit, per_variant[variant])
