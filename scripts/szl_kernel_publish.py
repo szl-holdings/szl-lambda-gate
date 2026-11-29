@@ -452,16 +452,22 @@ def build_payload(cfg: KernelConfig, repo_root: Path, commit: str) -> dict[str, 
             content = normalize_text(f"{pkg.src}/{rel}", data)
             for variant in VARIANTS:
                 per_variant[variant][f"{pkg.name}/{rel}"] = content
-    # Both loader layouts share one implementation and the same exported objects.
-    root_entry = (
-        f"from . import {cfg.python_name} as _implementation\n"
-        "__all__ = getattr(_implementation, '__all__', None)\n"
-        "if __all__ is None:\n"
-        "    __all__ = [name for name in vars(_implementation) if not name.startswith('_')]\n"
-        "globals().update({name: getattr(_implementation, name) for name in __all__})\n"
-    ).encode("utf-8")
+    # Rebuilding an older source commit must reproduce its published layout.
+    config_at_source = json.loads(read_blob(repo_root, commit, CONFIG_PATH))
+    layout = config_at_source.get("variant_entrypoint", "nested")
+    if layout not in ("nested", "root-and-nested"):
+        raise PublishError(f"unsupported variant_entrypoint {layout!r} at {commit}")
+    if layout == "root-and-nested":
+        root_entry = (
+            f"from . import {cfg.packages[0].name} as _implementation\n"
+            "__all__ = getattr(_implementation, '__all__', None)\n"
+            "if __all__ is None:\n"
+            "    __all__ = [name for name in vars(_implementation) if not name.startswith('_')]\n"
+            "globals().update({name: getattr(_implementation, name) for name in __all__})\n"
+        ).encode("utf-8")
+        for files in per_variant.values():
+            files["__init__.py"] = root_entry
     for variant in VARIANTS:
-        per_variant[variant]["__init__.py"] = root_entry
         for rel, data in per_variant[variant].items():
             payload[f"build/{variant}/{rel}"] = data
         payload[f"build/{variant}/metadata.json"] = variant_metadata(cfg, variant, commit, per_variant[variant])
@@ -852,6 +858,26 @@ def run_smoke(module, smoke, label: str) -> dict:
     return report
 
 
+def loaded_variant_root(entry: Path, package: str) -> Path:
+    if entry.name != "__init__.py":
+        raise PublishError(f"invalid loader entry: {entry}")
+
+    parent = entry.parent
+    if parent.name in VARIANTS and parent.parent.name == "build":
+        return parent
+
+    variant = parent.parent
+    if (
+        package not in {"", ".", ".."}
+        and parent.name == package
+        and variant.name in VARIANTS
+        and variant.parent.name == "build"
+    ):
+        return variant
+
+    raise PublishError(f"invalid loader entry: {entry}")
+
+
 def check_local(cfg: KernelConfig, repo_root: Path, commit: str, dist: Path) -> dict:
     import kernels  # noqa: F401 - imported for its loader
     from kernels import get_local_kernel
@@ -864,11 +890,14 @@ def check_local(cfg: KernelConfig, repo_root: Path, commit: str, dist: Path) -> 
         compare_variant(root, variant, payload)
         module = get_local_kernel(root)
         served = Path(module.__file__).resolve()
-        if served.parent.parent != root.resolve() or served.parent.name != cfg.packages[0].name:
+        if loaded_variant_root(served, cfg.packages[0].name) != root.resolve():
             raise PublishError(f"{variant}: loader imported {served}, not the built package")
         report["variants"][variant] = {"digest": kernels_digest_check(root),
                                        **run_smoke(module, smoke, f"local {variant}")}
-    chosen = Path(get_local_kernel(dist).__file__).resolve().parent.parent.name
+    chosen_root = loaded_variant_root(Path(get_local_kernel(dist).__file__).resolve(), cfg.packages[0].name)
+    if chosen_root.parent != (dist / "build").resolve():
+        raise PublishError(f"resolver selected a different build directory: {chosen_root}")
+    chosen = chosen_root.name
     report["preferred_variant_here"] = chosen
     report["state"] = "PASS"
     return report
@@ -907,11 +936,9 @@ def verify_hub(cfg: KernelConfig, repo_root: Path, source: str, ref: str, defaul
     kwargs = {"revision": "main"} if branch == "main" else {"version": cfg.version}
     module = kernels.get_kernel(cfg.repo_id, trust_remote_code=[cfg.repo_id], **kwargs)
     served = Path(module.__file__)  # snapshot path; do not resolve the blob symlinks
-    variant_root = served.parent.parent
-    if (served.parent.name != cfg.packages[0].name or variant_root.parent.name != "build"
-            or variant_root.parent.parent.name != hub_commit):
-        raise PublishError(f"get_kernel loaded {served}, not build/<variant>/{cfg.packages[0].name} "
-                           f"of {branch}@{hub_commit}")
+    variant_root = loaded_variant_root(served, cfg.packages[0].name)
+    if variant_root.parent.parent.name != hub_commit:
+        raise PublishError(f"get_kernel loaded {served} outside the expected revision {branch}@{hub_commit}")
     loaded_variant = variant_root.name
     compare_variant(variant_root, loaded_variant, payload)
     smoke = load_smoke(cfg, repo_root, source)

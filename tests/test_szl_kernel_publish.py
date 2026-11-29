@@ -53,7 +53,7 @@ def config(**overrides) -> dict:
                        "card": "hf/kernel-card.md", "prune_paths": ["build/", "torch-ext/"]},
     }
     entry.update(overrides)
-    return {"schema": kp.CONFIG_SCHEMA, "kernels": [entry]}
+    return {"schema": kp.CONFIG_SCHEMA, "variant_entrypoint": "root-and-nested", "kernels": [entry]}
 
 
 class Fixture(unittest.TestCase):
@@ -116,6 +116,24 @@ class Fixture(unittest.TestCase):
 
 
 class BuildTests(Fixture):
+    def test_historical_layout_and_exact_loader_paths(self):
+        legacy = config()
+        del legacy["variant_entrypoint"]
+        self.write({kp.CONFIG_PATH: json.dumps(legacy).encode()})
+        old = self.commit_all("historical nested-only configuration")
+        payload = kp.build_payload(self.cfg(), self.src, old)
+        for variant in kp.VARIANTS:
+            self.assertNotIn(f"build/{variant}/__init__.py", payload)
+            metadata = json.loads(payload[f"build/{variant}/metadata.json"])
+            self.assertNotIn("__init__.py", metadata["digest"]["files"])
+            root = self.src / "build" / variant
+            for entry in (root / "__init__.py", root / "szl_demo" / "__init__.py"):
+                self.assertEqual(kp.loaded_variant_root(entry, "szl_demo"), root)
+            for entry in (root / "other" / "__init__.py", root / "other.py",
+                          self.src / variant / "__init__.py", root.parent / "bad" / "__init__.py"):
+                with self.assertRaises(kp.PublishError):
+                    kp.loaded_variant_root(entry, "szl_demo")
+
     def test_layout_metadata_and_normalisation(self):
         payload = kp.build_payload(self.cfg(), self.src, self.commit)
         for variant in kp.VARIANTS:
