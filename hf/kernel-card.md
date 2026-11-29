@@ -103,9 +103,8 @@ in GitHub Actions for the source commit.
 
 ## License and citation
 
-Apache-2.0. Copyright 2026 SZL Holdings. Concept DOI
-[10.5281/zenodo.24239896](https://doi.org/10.5281/zenodo.24239896); see `CITATION.cff` in
-the GitHub repository.
+Apache-2.0. Copyright 2026 SZL Holdings. Ouroboros thesis concept DOI
+[10.5281/zenodo.19944926](https://doi.org/10.5281/zenodo.19944926); the kernel software has its own [Zenodo record](https://doi.org/10.5281/zenodo.24239512).
 
 Artwork: SZL Orbit · © 2026 SZL Holdings / Stephen Lutar · [CC BY 4.0](https://github.com/szl-holdings/szl-brand/blob/27d12e77fc0f9f1a0e5fae8b34adf2380d51d070/kit/LICENSE) · [Trademark notice](https://github.com/szl-holdings/szl-brand/blob/27d12e77fc0f9f1a0e5fae8b34adf2380d51d070/NOTICE).
 
