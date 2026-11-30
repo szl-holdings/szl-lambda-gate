@@ -950,7 +950,12 @@ def verify_hub(cfg: KernelConfig, repo_root: Path, source: str, ref: str, defaul
 
     # 2. Every managed Hub path, both variants, and nothing stale under build/.
     remote = set(api.list_repo_files(cfg.repo_id, repo_type="kernel", revision=hub_commit))
-    build_remote = {p for p in remote if p.startswith("build/")}
+    # Detached Sigstore bundles are publish-time attestations: their
+    # validity is checked by scripts/szl_verify_signatures.py and
+    # compare_variant() already excludes them from the byte comparison,
+    # so the served build/ set comparison must tolerate them too.
+    build_remote = {p for p in remote if p.startswith("build/")
+                    and p.rsplit("/", 1)[-1] != SIGNATURE_NAME}
     build_expected = {p for p in payload if p.startswith("build/")}
     if build_remote != build_expected:
         raise PublishError(f"{branch}: build/ differs from GitHub source: extra={sorted(build_remote - build_expected)} "
