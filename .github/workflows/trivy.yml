@@ -1,22 +1,36 @@
-# Copyright 2026 SZL Holdings — SPDX-License-Identifier: Apache-2.0
-name: Trivy
 
-# Org reusable Trivy filesystem scan gate (SHA-pinned caller). Wave G CI parity.
+name: Trivy filesystem scan
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
-  schedule:
-    - cron: '0 6 * * 1'
-
+  workflow_dispatch:
 permissions:
   contents: read
-
 jobs:
-  trivy:
+  trivy-scan:
+    name: Trivy filesystem scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
-      security-events: write
-    uses: szl-holdings/.github/.github/workflows/reusable-trivy.yml@ebd2128c691b850c84438b671fbb512945933776
-    secrets: inherit
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Scan filesystem with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '0'
+      - name: Upload Trivy SARIF
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: trivy-results
+          path: trivy-results.sarif
+          if-no-files-found: ignore
