@@ -37,6 +37,10 @@ A universal (pure-PyTorch) kernel from [SZL Holdings](https://huggingface.co/SZL
 
 ---
 
+## Scope and data boundary
+
+The clinical and data-acceptance boundary is UNKNOWN. The excerpt does not state that the repository is not a clinical tool, that no patient data or PHI is accepted, or that inputs are synthetic-only.
+
 ## Artifact truth card
 
 | Field | Truthful classification |
@@ -90,6 +94,14 @@ This is a **universal kernel**: it ships no hand-tuned CUDA/Triton binary. Its d
 ---
 
 ## Quickstart
+
+## What this is NOT
+
+- The repository is not a formal verifier or closed proof. Λ uniqueness remains Conjecture 1, machine-checked false as stated, and Theorem U is conditional.
+- The Hub tensor artifact is not evidence of a separately trained production model or broad learned capability; it is a surrogate/compatibility artifact.
+- The repository makes no speedup, safety, trust, or deployment-readiness claim.
+- A gate result is advisory and must be enforced by the host.
+- Displayed output is SAMPLE until independently executed.
 
 ```python
 import torch
